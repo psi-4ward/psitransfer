@@ -19,16 +19,27 @@ tests/
 
 ## Prerequisites
 
-- Node.js 24+
+- Node.js 26 (matches `.nvmrc` and CI)
 - Docker (for integration tests with LocalStack)
 - npm dependencies installed: `npm install`
 
 ## Running Tests
 
-### All Tests
+### Default Tests
 ```bash
 npm test
 ```
+
+Runs the Node.js test runner, including filesystem HTTP tests and isolated S3
+command regression tests. No Docker daemon is required. The two LocalStack
+suites are skipped unless `PSITRANSFER_TEST_S3=1`.
+
+### All Tests (including LocalStack)
+```bash
+npm run test:all
+```
+
+CI enables `PSITRANSFER_TEST_S3=1` so service integration failures fail the build.
 
 ### Unit Tests Only
 ```bash
@@ -45,7 +56,12 @@ Unit tests are fast and don't require external services. They test:
 npm run test:integration
 ```
 
-Integration tests use [Testcontainers](https://node.testcontainers.org/) to automatically start a LocalStack container and test:
+To include the LocalStack suites, run `npm run test:s3` (Docker required).
+
+LocalStack is pinned to 4.10.0 so the test environment does not depend on
+changes to the latest image or require a license token.
+
+These tests use [Testcontainers](https://node.testcontainers.org/) to automatically start a LocalStack container and test:
 - S3Store with real S3-compatible storage
 - Multipart uploads
 - Presigned URLs
@@ -56,7 +72,7 @@ Integration tests use [Testcontainers](https://node.testcontainers.org/) to auto
 
 ### Watch Mode (Development)
 ```bash
-npx mocha tests/unit/**/*.test.js --watch
+node --test --watch tests/unit/*.test.js
 ```
 
 ## Test Coverage
@@ -130,7 +146,7 @@ docker run -d \
   --name localstack \
   -p 4566:4566 \
   -e SERVICES=s3 \
-  localstack/localstack:latest
+  localstack/localstack:4.10.0
 ```
 
 Create test bucket:
@@ -164,23 +180,20 @@ NODE_ENV=s3-local node app.js
 
 ## Continuous Integration
 
-GitHub Actions workflow (`.github/workflows/ci.yml`) runs:
+GitHub Actions workflow (`.github/workflows/ci.yaml`) runs:
 
-1. **Unit Tests** - Fast, no external dependencies
-2. **Integration Tests** - With LocalStack in Docker
-3. **Docker Build Test** - Ensures Dockerfile works
-4. **Smoke Test** - Full application with S3 backend
-5. **Lint Check** - Syntax validation
+1. **Tests** - Node.js 26, including LocalStack S3 integration tests
+2. **Frontend Build** - Clean dependency install and production build
+3. **Docker Publish** - After successful checks on master pushes
 
-Triggered on:
-- Push to main/master/develop branches
-- Pull requests
+Triggered on master pushes and pull requests.
 
 ## Writing New Tests
 
 ### Unit Test Template
 
 ```javascript
+const { describe, it, before, after } = require('node:test');
 const { expect } = require('chai');
 
 describe('MyFeature', () => {
@@ -202,12 +215,12 @@ describe('MyFeature', () => {
 ### Integration Test Template (with MinIO)
 
 ```javascript
+const { describe, it, before, after } = require('node:test');
 const { expect } = require('chai');
 const { GenericContainer } = require('testcontainers');
 const { S3Client } = require('@aws-sdk/client-s3');
 
-describe('S3 Feature', function() {
-  this.timeout(60000);
+describe('S3 Feature', { timeout: 60000 }, () => {
   
   let container;
   let s3Client;
@@ -254,12 +267,12 @@ DEBUG=psitransfer:* npm test
 
 ### Run Single Test File
 ```bash
-npx mocha tests/unit/fileStore.test.js
+node --test tests/unit/fileStore.test.js
 ```
 
 ### Run Single Test
 ```bash
-npx mocha tests/unit/fileStore.test.js --grep "should append data"
+node --test --test-name-pattern="should append data" tests/unit/fileStore.test.js
 ```
 
 ### Keep MinIO Running
@@ -292,8 +305,7 @@ docker volume prune
 For load testing with large files:
 
 ```javascript
-it('should handle 1GB upload', async function() {
-  this.timeout(300000); // 5 minutes
+it('should handle 1GB upload', { timeout: 300000 }, async () => {
   
   const dataSize = 1024 * 1024 * 1024; // 1GB
   const testData = Buffer.alloc(dataSize, 'x');
@@ -311,7 +323,7 @@ it('should handle 1GB upload', async function() {
 
 ## Additional Resources
 
-- [Mocha Documentation](https://mochajs.org/)
+- [Node.js Test Runner](https://nodejs.org/api/test.html)
 - [Chai Assertions](https://www.chaijs.com/api/)
 - [Testcontainers Node](https://node.testcontainers.org/)
 - [MinIO Documentation](https://min.io/docs/minio/linux/index.html)

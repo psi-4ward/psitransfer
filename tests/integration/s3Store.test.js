@@ -1,11 +1,11 @@
+const { describe, it, before, after } = require('node:test');
 const { expect } = require('chai');
 const { GenericContainer, Wait } = require('testcontainers');
 const { S3Client, CreateBucketCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 const { Readable } = require('stream');
 const S3Store = require('../../lib/stores/s3Store');
 
-describe('S3Store Integration Tests (LocalStack)', function() {
-  this.timeout(60000); // Give container time to start
+describe('S3Store Integration Tests (LocalStack)', { timeout: 120000, skip: process.env.PSITRANSFER_TEST_S3 !== '1' }, () => {
 
   let container;
   let s3Client;
@@ -16,7 +16,7 @@ describe('S3Store Integration Tests (LocalStack)', function() {
     console.log('Starting LocalStack container...');
 
     // Start LocalStack container
-    container = await new GenericContainer('localstack/localstack:latest')
+    container = await new GenericContainer('localstack/localstack:4.10.0')
       .withEnvironment({
         SERVICES: 's3',
         DEBUG: '1',
@@ -154,9 +154,9 @@ describe('S3Store Integration Tests (LocalStack)', function() {
       // First append - uploads 5MB part, leaves 1MB in buffer
       let readStream = Readable.from([chunk1]);
       let result = await store.append(fid, readStream, 0);
-      // Offset should reflect what's uploaded to S3 (5MB), not total bytes received
+      // TUS acknowledges all received bytes, including the buffered remainder.
       const firstOffset = result.offset;
-      expect(firstOffset).to.be.at.least(5 * 1024 * 1024);
+      expect(firstOffset).to.equal(chunk1.length);
 
       // Second append - use the actual offset from first append
       readStream = Readable.from([chunk2]);
@@ -182,7 +182,7 @@ describe('S3Store Integration Tests (LocalStack)', function() {
         await store.append(fid, readStream, 100); // Wrong offset
         throw new Error('Should have thrown offset mismatch error');
       } catch (e) {
-        expect(e.status).to.equal(409);
+        expect(e.constructor.name).to.equal('OffsetMismatch');
       }
     });
   });

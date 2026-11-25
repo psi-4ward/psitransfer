@@ -21,7 +21,9 @@ Abstract base class defining the storage interface that all implementations must
 
 #### FileStore (`fileStore.js`)
 
-**Default filesystem-based storage.**
+**Default filesystem-based storage.** This module re-exports `lib/store.js`,
+so the factory uses the same upload validation, atomic metadata writes, and
+path containment checks as the legacy filesystem API.
 
 - Stores files in local directory structure: `{uploadDir}/{sid}/{uuid}`
 - Metadata stored as `.json` files alongside data files
@@ -47,13 +49,14 @@ Abstract base class defining the storage interface that all implementations must
 - **Multipart upload buffering** - Accumulates TUS chunks to meet S3's 5MB minimum part size
 - **Signed download URLs** - Time-limited URLs for secure downloads (default: 1 hour expiry)
 - **Stream proxying** - Archives stream from S3 through Node.js without memory buffering
-- **Zero-copy downloads** - Single files redirect to S3 presigned URLs
+- **Direct downloads** - Ordinary single files redirect to S3 presigned URLs
+- **One-time downloads** - Stream through the app, with atomic claims and deletion after successful transfer; HEAD does not consume the file
 
 **Use when:**
 - Cloud deployment (AWS, containers)
 - Need scalability and redundancy
 - Want to leverage S3 features (CloudFront, lifecycle policies)
-- Multiple server instances
+- A single application process handles each active upload
 
 ### Factory: `index.js`
 
@@ -107,7 +110,14 @@ See `config.js` and `docs/configuration.md` for details.
 3. When buffer full → Upload part to S3, store ETag
 4. On complete → Call `CompleteMultipartUpload`, mark as not partial
 
-**Key challenge:** TUS uses byte offsets, S3 uses part numbers. Solution: Buffer chunks in memory (max 5MB per concurrent upload).
+**Key challenge:** TUS uses byte offsets, S3 uses part numbers. TUS offsets
+include every accepted byte, including the remainder buffered in memory below
+S3's 5MB minimum part size. Concurrent writes, offset mismatches, and data above
+Upload-Length are rejected using the same TUS errors as the filesystem backend.
+
+The remainder is held in process memory. Active partial uploads must stay on
+the same process; restarting it can lose the buffered remainder. Completed
+objects are persisted in S3.
 
 ## Download Flow
 
@@ -116,7 +126,8 @@ See `config.js` and `docs/configuration.md` for details.
 - **Archive:** `fs.createReadStream()` → archiver → `res`
 
 ### S3
-- **Single file:** Generate presigned URL → `res.redirect(302, signedUrl)`
+- **Ordinary single file:** Generate presigned URL → `res.redirect(302, signedUrl)`
+- **One-time file:** Claim → stream through app → delete after successful transfer
 - **Archive:** `s3.GetObjectCommand()` → `response.Body` stream → archiver → `res`
 
 Archives stream from S3 sequentially, one file at a time, to avoid memory issues with large files.
@@ -136,7 +147,7 @@ Archives stream from S3 sequentially, one file at a time, to avoid memory issues
 
 Both implementations:
 - Throw `httpErrors.NotFound()` for missing files
-- Handle cleanup on upload failures (abort multipart uploads for S3)
+- Preserve the active upload when offset or length validation fails
 - Support resumable uploads via TUS offset validation
 
 ## Future Enhancements

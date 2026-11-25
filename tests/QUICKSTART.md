@@ -1,77 +1,31 @@
 # Quick Test Reference
 
-## Run Tests
+Use Node.js 26, matching `.nvmrc`, and install dependencies with `npm ci`.
 
 ```bash
-# All tests
-npm test
-
-# Unit tests only (fast, no Docker required)
-npm run test:unit
-
-# Integration tests only (requires Docker)
-npm run test:integration
-
-# All tests
-npm run test:all
+npm test                  # Tests without Docker
+npm run test:unit         # Unit tests
+npm run test:integration  # HTTP integration tests without LocalStack
+npm run test:s3           # LocalStack storage and application tests (Docker)
+npm run test:all          # Complete suite, including LocalStack (Docker)
 ```
 
-## Test Results Summary
-
-✅ **25 passing unit tests**
-- FileStore: 15 tests
-- Store Factory: 10 tests
-
-✅ **Integration tests with MinIO**
-- S3Store full functionality
-- Multipart uploads
-- Presigned URLs
-- Streaming operations
-
-## Local Testing with MinIO
+## Local Application Testing
 
 ```bash
-# Start MinIO + PsiTransfer with both backends
 docker-compose -f docker-compose.test.yml up
-
-# Access:
-# - Filesystem storage: http://localhost:3000
-# - S3 storage: http://localhost:3001
-# - MinIO Console: http://localhost:9001
 ```
 
-## CI/CD
+- Filesystem application: http://localhost:3000
+- S3 application: http://localhost:3001
+- LocalStack: http://localhost:4566
 
-Tests run automatically on:
-- Push to main/master/develop
-- Pull requests
+LocalStack is pinned to 4.10.0. CI runs the complete suite on Node.js 26 for
+master pushes and pull requests; see [the workflow](../.github/workflows/ci.yaml).
 
-See `.github/workflows/ci.yml` for details.
+The suite includes filesystem and S3 storage, multipart buffering, resume
+offsets, upload limits, concurrent writes, path containment, atomic metadata,
+ordinary and one-time downloads, ranges, and archives.
 
-## Coverage
-
-- ✅ FileStore (filesystem backend)
-- ✅ S3Store (S3/LocalStack backend)
-- ✅ Store factory
-- ✅ Multipart upload buffering
-- ✅ Presigned URLs
-- ✅ Streaming downloads
-- ✅ Error handling
-- ✅ Concurrent operations
-- ✅ Path traversal protection
-- ✅ Offset validation
-
-## Test Files
-
-```
-tests/
-├── unit/
-│   ├── fileStore.test.js       # FileStore implementation
-│   └── storeFactory.test.js    # Factory pattern
-├── integration/
-│   ├── s3Store.test.js         # S3Store with LocalStack
-│   └── smoke.test.js           # Full app smoke tests
-└── README.md                   # Detailed documentation
-```
-
-For more details, see [tests/README.md](./README.md)
+For setup and limitations, see [the test guide](README.md) and
+[storage notes](../lib/stores/README.md).

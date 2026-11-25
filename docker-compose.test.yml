@@ -3,7 +3,7 @@ version: '3.8'
 services:
   # LocalStack - AWS service emulator for testing
   localstack:
-    image: localstack/localstack:latest
+    image: localstack/localstack:4.10.0
     container_name: psitransfer-localstack
     ports:
       - "4566:4566"   # LocalStack endpoint

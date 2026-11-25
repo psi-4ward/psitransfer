@@ -1,195 +1,111 @@
-const { expect } = require('chai');
+'use strict';
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
 const { GenericContainer, Wait } = require('testcontainers');
 const { S3Client, CreateBucketCommand } = require('@aws-sdk/client-s3');
 const axios = require('axios');
-const FormData = require('form-data');
-const { spawn } = require('child_process');
-const path = require('path');
-const fs = require('fs');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { randomUUID } = require('node:crypto');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const tusMeta = require('../../lib/tusboy/tus-metadata');
 
-describe('Smoke Tests - Full Application Flow', function() {
-  this.timeout(120000); // 2 minutes for container startup and app initialization
+async function startApp(port, storage, uploadDir) {
+  const child = spawn(process.execPath, ['app.js'], {
+    cwd: path.join(__dirname, '../..'),
+    env: { ...process.env, NODE_ENV: 'test', PSITRANSFER_PORT: String(port),
+      PSITRANSFER_STORAGE: JSON.stringify(storage), PSITRANSFER_UPLOAD_DIR: uploadDir },
+  });
+  let logs = '';
+  child.stdout.on('data', chunk => { logs += chunk; });
+  child.stderr.on('data', chunk => { logs += chunk; });
+  const baseUrl = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 100; i++) {
+    if (child.exitCode !== null) throw new Error(`Application exited: ${logs}`);
+    try {
+      await axios.get(`${baseUrl}/robots.txt`, { timeout: 500 });
+      return child;
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  child.kill();
+  throw new Error(`Application did not start: ${logs}`);
+}
+
+async function stopApp(child) {
+  if (child && child.exitCode === null) {
+    const exited = once(child, 'exit');
+    child.kill();
+    await exited;
+  }
+}
+
+async function transfer(baseUrl, retention) {
+  const body = Buffer.from('Smoke test with two resumable chunks');
+  const created = await axios.post(`${baseUrl}/files/`, null, { headers: {
+    'Tus-Resumable': '1.0.0', 'Upload-Length': String(body.length),
+    'Upload-Metadata': tusMeta.encode({ sid: randomUUID().replace(/-/g, ''),
+      name: 'smoke.txt', retention, type: 'text/plain' }),
+  } });
+  assert.equal(created.status, 201);
+  const url = new URL(created.headers.location, baseUrl).href;
+  for (const [offset, chunk] of [[0, body.subarray(0, 10)], [10, body.subarray(10)]]) {
+    const patched = await axios.patch(url, chunk, { headers: {
+      'Tus-Resumable': '1.0.0', 'Upload-Offset': String(offset),
+      'Content-Type': 'application/offset+octet-stream',
+    } });
+    assert.equal(patched.status, 204);
+    assert.equal(+patched.headers['upload-offset'], offset + chunk.length);
+  }
+  const downloaded = await axios.get(url, { responseType: 'arraybuffer' });
+  assert.deepEqual(Buffer.from(downloaded.data), body);
+}
+
+describe('Smoke Tests - Full Application Flow', {
+  timeout: 120000, skip: process.env.PSITRANSFER_TEST_S3 !== '1',
+}, () => {
+  let dir;
+  before(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'psi-smoke-')); });
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   describe('Filesystem Storage Backend', () => {
-    let appProcess;
-    const appPort = 3100;
-    const baseUrl = `http://localhost:${appPort}`;
-
-    before(async () => {
-      console.log('Starting PsiTransfer with filesystem storage...');
-
-      // Create test config
-      const configPath = path.join(__dirname, '../../config.test-fs.js');
-      fs.writeFileSync(configPath, `
-        module.exports = {
-          uploadDir: '${path.join(__dirname, '../../.test-data-fs')}',
-          port: ${appPort},
-          adminPass: false,
-          uploadPass: false,
-        };
-      `);
-
-      // Start app
-      appProcess = spawn('node', ['app.js'], {
-        cwd: path.join(__dirname, '../..'),
-        env: { ...process.env, NODE_ENV: 'test-fs' },
-      });
-
-      // Wait for app to start
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-    });
-
-    after(() => {
-      if (appProcess) {
-        console.log('Stopping PsiTransfer...');
-        appProcess.kill();
-      }
-
-      // Cleanup config
-      const configPath = path.join(__dirname, '../../config.test-fs.js');
-      if (fs.existsSync(configPath)) {
-        fs.unlinkSync(configPath);
-      }
-    });
-
-    it('should upload and download a file', async () => {
-      // This is a basic connectivity test
-      try {
-        const response = await axios.get(baseUrl, { timeout: 5000 });
-        expect(response.status).to.equal(200);
-      } catch (e) {
-        console.log('App may not have started yet, test skipped');
-        // Skip test if app not ready
-      }
+    let child;
+    before(async () => { child = await startApp(3100, { type: 'filesystem' }, dir); });
+    after(async () => stopApp(child));
+    it('uploads and downloads ordinary and one-time files', async () => {
+      await transfer('http://127.0.0.1:3100', '3600');
+      await transfer('http://127.0.0.1:3100', 'one-time');
     });
   });
 
   describe('S3 Storage Backend (LocalStack)', () => {
-    let container;
-    let appProcess;
-    let s3Client;
-    const bucketName = 'psitransfer-smoke-test';
-    const appPort = 3101;
-    const baseUrl = `http://localhost:${appPort}`;
-
+    let container, child, client;
     before(async () => {
-      console.log('Starting LocalStack container for smoke test...');
-
-      // Start LocalStack
-      container = await new GenericContainer('localstack/localstack:latest')
-        .withEnvironment({
-          SERVICES: 's3',
-          DEBUG: '1',
-        })
+      container = await new GenericContainer('localstack/localstack:4.10.0')
+        .withEnvironment({ SERVICES: 's3' })
         .withExposedPorts(4566)
         .withWaitStrategy(Wait.forLogMessage('Ready.'))
         .start();
-
-      const localstackHost = container.getHost();
-      const localstackPort = container.getMappedPort(4566);
-      const endpoint = `http://${localstackHost}:${localstackPort}`;
-
-      console.log(`LocalStack started at ${endpoint}`);
-
-      // Configure S3 client
-      s3Client = new S3Client({
-        endpoint,
-        region: 'us-east-1',
-        credentials: {
-          accessKeyId: 'test',
-          secretAccessKey: 'test',
-        },
-        forcePathStyle: true,
-      });
-
-      // Wait for S3 service to be ready
-      await new Promise(resolve => setTimeout(resolve, 2000));
-
-      // Create bucket
-      await s3Client.send(new CreateBucketCommand({ Bucket: bucketName }));
-      console.log(`Bucket ${bucketName} created`);
-
-      // Create test config for S3
-      const configPath = path.join(__dirname, '../../config.test-s3.js');
-      fs.writeFileSync(configPath, `
-        const { S3Client } = require('@aws-sdk/client-s3');
-
-        module.exports = {
-          port: ${appPort},
-          storage: {
-            type: 's3',
-            bucket: '${bucketName}',
-            region: 'us-east-1',
-            credentials: {
-              accessKeyId: 'test',
-              secretAccessKey: 'test',
-            },
-          },
-          adminPass: false,
-          uploadPass: false,
-        };
-      `);
-
-      // Monkey-patch to use LocalStack endpoint
-      // This is a workaround for testing - in production, endpoint would be configured differently
-      const originalS3Client = require('@aws-sdk/client-s3').S3Client;
-      require('@aws-sdk/client-s3').S3Client = function(config) {
-        return new originalS3Client({
-          ...config,
-          endpoint,
-          forcePathStyle: true,
-        });
+      const storage = {
+        type: 's3', bucket: 'psitransfer-smoke-test', region: 'us-east-1',
+        endpoint: `http://${container.getHost()}:${container.getMappedPort(4566)}`,
+        credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
       };
-
-      console.log('Starting PsiTransfer with S3 storage...');
-
-      // Start app with S3 storage
-      appProcess = spawn('node', ['app.js'], {
-        cwd: path.join(__dirname, '../..'),
-        env: {
-          ...process.env,
-          NODE_ENV: 'test-s3',
-          AWS_ACCESS_KEY_ID: 'test',
-          AWS_SECRET_ACCESS_KEY: 'test',
-        },
-      });
-
-      // Wait for app to start
-      await new Promise((resolve) => setTimeout(resolve, 5000));
+      client = new S3Client({ ...storage, forcePathStyle: true });
+      await client.send(new CreateBucketCommand({ Bucket: storage.bucket }));
+      child = await startApp(3101, storage, dir);
     });
-
     after(async () => {
-      if (appProcess) {
-        console.log('Stopping PsiTransfer...');
-        appProcess.kill();
-      }
-
-      if (container) {
-        console.log('Stopping LocalStack container...');
-        await container.stop();
-      }
-
-      // Cleanup config
-      const configPath = path.join(__dirname, '../../config.test-s3.js');
-      if (fs.existsSync(configPath)) {
-        fs.unlinkSync(configPath);
-      }
+      await stopApp(child);
+      if (client) client.destroy();
+      if (container) await container.stop();
     });
-
-    it('should have LocalStack and S3Store configured', () => {
-      expect(container).to.not.be.undefined;
-      expect(s3Client).to.not.be.undefined;
-    });
-
-    it('should connect to application with S3 backend', async () => {
-      // Basic connectivity test
-      try {
-        const response = await axios.get(baseUrl, { timeout: 5000 });
-        expect(response.status).to.equal(200);
-      } catch (e) {
-        console.log('App may not have started yet, test skipped');
-        // Skip test if app not ready
-      }
+    it('uploads and downloads ordinary and one-time S3 files', async () => {
+      await transfer('http://127.0.0.1:3101', '3600');
+      await transfer('http://127.0.0.1:3101', 'one-time');
     });
   });
 });

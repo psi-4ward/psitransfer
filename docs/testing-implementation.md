@@ -1,5 +1,8 @@
 # Testing Implementation Summary
 
+> This document describes the original S3 test implementation. For current
+> commands and test selection, see [the test guide](../tests/README.md).
+
 ## Overview
 
 Comprehensive test suite added for PsiTransfer S3 storage implementation with LocalStack integration for CI/CD and local testing.
@@ -9,17 +12,17 @@ Comprehensive test suite added for PsiTransfer S3 storage implementation with Lo
 ### 1. Test Infrastructure
 
 **Package Dependencies** ([package.json](../package.json))
-- `mocha` ^10.2.0 - Test framework
+- Node.js built-in test runner - Test framework
 - `chai` ^4.3.10 - Assertion library
 - `testcontainers` ^10.13.0 - Docker container management for integration tests
 
 **Test Scripts**
 ```json
 {
-  "test": "mocha tests/unit/**/*.test.js --timeout 10000",
-  "test:unit": "mocha tests/unit/**/*.test.js --timeout 5000",
-  "test:integration": "mocha tests/integration/**/*.test.js --timeout 30000",
-  "test:all": "npm run test:unit && npm run test:integration"
+  "test": "node --test 'tests/**/*.test.js'",
+  "test:unit": "node --test tests/unit/*.test.js",
+  "test:integration": "node --test tests/integration/*.test.js",
+  "test:all": "PSITRANSFER_TEST_S3=1 npm test"
 }
 ```
 
@@ -90,7 +93,7 @@ docker-compose -f docker-compose.test.yml up
 
 ### 5. CI/CD Pipeline
 
-**GitHub Actions Workflow** ([.github/workflows/ci.yml](../.github/workflows/ci.yml))
+**GitHub Actions Workflow** ([.github/workflows/ci.yaml](../.github/workflows/ci.yaml))
 
 Automated testing on:
 - Push to main/master/develop branches
@@ -192,11 +195,11 @@ Tests run automatically on GitHub Actions:
 
 **Status Badges** (can be added to README):
 ```markdown
-[![Tests](https://github.com/psi-4ward/psitransfer/actions/workflows/ci.yml/badge.svg)](https://github.com/psi-4ward/psitransfer/actions/workflows/ci.yml)
+[![Tests](https://github.com/psi-4ward/psitransfer/actions/workflows/ci.yaml/badge.svg)](https://github.com/psi-4ward/psitransfer/actions/workflows/ci.yaml)
 ```
 
 **Workflow Features:**
-- Node.js 24.x testing
+- Node.js 26.x testing
 - Parallel test execution
 - Docker container management
 - Artifact collection (if needed)
@@ -285,7 +288,7 @@ docker pull minio/minio:latest
 - `tests/README.md` - Comprehensive testing guide
 - `tests/QUICKSTART.md` - Quick reference
 - `docker-compose.test.yml` - Local test environment
-- `.github/workflows/ci.yml` - CI/CD pipeline
+- `.github/workflows/ci.yaml` - CI/CD pipeline
 - `docs/testing-implementation.md` - This file
 - `docs/testing-status.md` - Test status summary
 

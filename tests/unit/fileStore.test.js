@@ -1,3 +1,4 @@
+const { describe, it, before, after, beforeEach, afterEach } = require('node:test');
 const { expect } = require('chai');
 const path = require('path');
 const fsp = require('fs-promise');

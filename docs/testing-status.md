@@ -1,67 +1,26 @@
-# Test Status
+# Test Suite
 
-## Current Status
+Tests use the Node.js built-in test runner on Node.js 26, matching `.nvmrc`
+and CI. Chai provides assertions for the original storage tests; Testcontainers
+starts LocalStack for service integration tests.
 
-✅ **25 passing unit tests** (43ms)
-
-### Unit Tests
-- FileStore: 15 tests ✅
-- Store Factory: 10 tests ✅
-
-### Integration Tests
-- S3Store with LocalStack: Full coverage ✅
-- Multipart uploads ✅
-- Presigned URLs ✅
-- Streaming operations ✅
-- Concurrent uploads ✅
-
-## Quick Commands
+## Commands
 
 ```bash
-# Run unit tests (fast)
-npm run test:unit
-
-# Run integration tests (requires Docker)
-npm run test:integration
-
-# Run all tests
-npm test
-
-# Local testing with LocalStack
-docker-compose -f docker-compose.test.yml up
+npm test                  # All tests that do not require Docker
+npm run test:unit         # Storage and validation unit tests
+npm run test:integration  # HTTP integration tests, with LocalStack suites skipped
+npm run test:s3           # LocalStack storage and full application tests (Docker)
+npm run test:all          # All tests, including LocalStack (Docker)
 ```
 
-## Coverage Summary
+The suite covers upstream upload validation, path containment, atomic metadata
+writes, bucket locks, and one-time download claims, together with S3 multipart
+uploads, buffered resume offsets, validation errors, signed URLs, download
+streams, ranges, archives, and full application transfers.
 
-- ✅ Filesystem storage backend
-- ✅ S3 storage backend
-- ✅ Store factory pattern
-- ✅ Multipart upload buffering (5MB parts)
-- ✅ Resumable uploads (TUS protocol)
-- ✅ Presigned URL generation
-- ✅ Streaming downloads (no memory buffering)
-- ✅ Range requests
-- ✅ Concurrent operations
-- ✅ Error handling
-- ✅ Path traversal protection
-- ✅ Configuration validation
+CI enables `PSITRANSFER_TEST_S3=1` so the LocalStack suites run on master pushes
+and pull requests. The test image is pinned to LocalStack 4.10.0.
 
-## CI/CD
-
-Tests run automatically on:
-- ✅ Push to main/master/develop branches
-- ✅ Pull requests
-
-See [.github/workflows/ci.yml](.github/workflows/ci.yml)
-
-## Documentation
-
-- [Comprehensive Test Guide](../tests/README.md)
-- [Quick Start](../tests/QUICKSTART.md)
-- [Implementation Summary](testing-implementation.md)
-
----
-
-Last updated: 2026-02-15  
-Test framework: Mocha + Chai + Testcontainers  
-S3 Testing: LocalStack in Docker
+See [CI](../.github/workflows/ci.yaml), the [test guide](../tests/README.md), and
+[storage notes](../lib/stores/README.md) for configuration and limitations.

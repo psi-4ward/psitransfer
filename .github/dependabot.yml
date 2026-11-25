@@ -1,0 +1,47 @@
+version: 2
+
+updates:
+  # Keeps the SHA-pinned actions current
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # Wait before proposing a fresh release, so compromised versions are
+    # usually yanked before they reach us
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # Security updates only (needs "Dependabot security updates" enabled in the
+  # repo settings), runtime dependencies only
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /app
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    allow:
+      - dependency-type: production
+    commit-message:
+      prefix: deps
+    # Vue 3 is a migration (vue-awesome, vuex, vue-loader), not an update
+    ignore:
+      - dependency-name: vue
+        update-types: [ version-update:semver-major ]
+      - dependency-name: vue-template-compiler
+        update-types: [ version-update:semver-major ]
+      - dependency-name: vuex
+        update-types: [ version-update:semver-major ]
+      - dependency-name: vue-loader
+        update-types: [ version-update:semver-major ]
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - "*"
