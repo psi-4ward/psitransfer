@@ -29,7 +29,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
+      - name: Run tests (including LocalStack)
+        env:
+          PSITRANSFER_TEST_S3: 1
         run: npm test
 
   build_frontend:
