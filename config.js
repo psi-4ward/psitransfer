@@ -76,18 +76,44 @@ if (process.env.NODE_ENV && fsp.existsSync(envConfFile)) {
 }
 
 // Load config from ENV VARS
+const BOOL_KEYS = new Set(['requireBucketPassword', 'disableQrCode']);
+const FALSE_DISABLES_KEYS = new Set([
+  'adminPass',
+  'uploadPass',
+  'sslKeyFile',
+  'sslCertFile',
+  'accessLog',
+  'forceHttps',
+  'port',
+  'sslPort',
+]);
+
 let envName;
 for (let k in config) {
   envName = 'PSITRANSFER_' + k.replace(/([A-Z])/g, $1 => "_" + $1).toUpperCase();
-  if (process.env[envName]) {
-    if (typeof config[k] === 'number') {
-      config[k] = parseInt(process.env[envName], 10);
+  const raw = process.env[envName];
+  if (raw !== undefined && raw !== '') {
+    if (BOOL_KEYS.has(k)) {
+      const lower = raw.toLowerCase();
+      if (lower === 'true' || lower === '1') config[k] = true;
+      else if (lower === 'false' || lower === '0') config[k] = false;
+      else config[k] = Boolean(raw);
+    } else if (FALSE_DISABLES_KEYS.has(k) && raw.toLowerCase() === 'false') {
+      config[k] = false;
+    } else if (k === 'trustProxy') {
+      const lower = raw.toLowerCase();
+      if (lower === 'true') config[k] = true;
+      else if (lower === 'false') config[k] = false;
+      else if (/^\d+$/.test(raw)) config[k] = parseInt(raw, 10);
+      else config[k] = raw;
+    } else if (typeof config[k] === 'number') {
+      config[k] = parseInt(raw, 10);
     } else if (Array.isArray(config[k])) {
-      config[k] = process.env[envName].split(',');
+      config[k] = raw.split(',');
     } else if (typeof config[k] === 'object') {
-      config[k] = JSON.parse(process.env[envName]);
+      config[k] = JSON.parse(raw);
     } else {
-      config[k] = process.env[envName];
+      config[k] = raw;
     }
   }
 }
