@@ -126,7 +126,8 @@
             size: 0
           };
           this.db[sid].forEach(file => {
-            bucketSum.size += file.size;
+            // files still uploading have no size yet
+            bucketSum.size += Number(file.size) || 0;
             if(file.metadata._password) {
               bucketSum.password = true;
             }
@@ -151,6 +152,7 @@
       },
 
       humanFileSize(fileSizeInBytes) {
+        fileSizeInBytes = Number(fileSizeInBytes) || 0;
         let i = -1;
         const byteUnits = [' kB', ' MB', ' GB', ' TB', 'PB', 'EB', 'ZB', 'YB'];
         do {

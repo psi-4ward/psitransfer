@@ -92,10 +92,15 @@ for (let k in config) {
   }
 }
 
+if (!config.baseUrl.startsWith('/')) config.baseUrl = '/' + config.baseUrl;
 if (!config.baseUrl.endsWith('/')) config.baseUrl = config.baseUrl + '/';
+if (!config.uploadAppPath.startsWith('/')) config.uploadAppPath = '/' + config.uploadAppPath;
 if (!config.uploadAppPath.endsWith('/')) config.uploadAppPath = config.uploadAppPath + '/';
 
-config.uploadAppPath = config.baseUrl.substr(0, config.baseUrl.length - 1) + config.uploadAppPath;
+// uploadAppPath is relative to baseUrl, unless it already includes it
+if (!config.uploadAppPath.startsWith(config.baseUrl)) {
+  config.uploadAppPath = config.baseUrl.slice(0, -1) + config.uploadAppPath;
+}
 
 // Load language files
 config.languages = {

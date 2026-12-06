@@ -79,6 +79,7 @@
   import FileIcon from './common/FileIcon.vue';
   import Clipboard from './common/Clipboard.vue';
   import PreviewModal from './Download/PreviewModal.vue';
+  import { getPreviewType, extractSidFromPathname } from './common/previewType.js';
 
   import 'vue-awesome/icons/cloud-upload-alt';
   import 'vue-awesome/icons/exclamation-triangle';
@@ -88,27 +89,13 @@
   import 'vue-awesome/icons/key';
   import 'vue-awesome/icons/eye';
 
-  function getPreviewType(file, maxSize) {
-    if(!file || !file.metadata) return false;
-    if(file.metadata.retention === 'one-time') return false;
-    // no preview for files size > 2MB
-    if(file.size > maxSize) return false;
-    if(file.metadata.type && file.metadata.type.match(/^image\/.*/)) return 'image';
-    else if(file.metadata.type && file.metadata.type.match(/(text\/|xml|json|javascript|x-sh)/)
-      || file.metadata.name && file.metadata.name
-        .match(/\.(jsx|vue|sh|pug|less|scss|sass|c|h|conf|log|bat|cmd|lua|class|java|py|php|yml|sql|md)$/)) {
-      return 'text';
-    }
-    return false;
-  }
-
   export default {
     name: 'app',
     components: { FileIcon, Clipboard, PreviewModal },
     data () {
       return {
         files: [],
-        sid: document.location.pathname.match(/^.*\/([^\/?#]+)/)[1],
+        sid: extractSidFromPathname(document.location.pathname),
         baseURI: this.$root.baseURI,
         passwordWrong: false,
         needsPassword: false,
@@ -125,7 +112,7 @@
     computed: {
       downloadsAvailable: function() {
         if (!this.archiveToken) return false;
-        return this.files.filter(f => !f.downloaded || f.metadata.retention !== 'one-time').length > 0
+        return this.files.filter(f => !f.downloaded || f.metadata.retention !== 'one-time').length > 1
       },
       previewFiles: function() {
         return this.files.filter(f => !!f.previewType);
