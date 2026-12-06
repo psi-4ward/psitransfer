@@ -1,12 +1,20 @@
 import Vue from 'vue';
 
+function readInviteParam() {
+  try {
+    return new URLSearchParams(document.location.search).get('invite') || null;
+  } catch (e) {
+    return null;
+  }
+}
+
 export default {
   namespaced: true,
 
   state: {
     uploadPassRequired: false,
     uploadPass: null,
-
+    inviteToken: readInviteParam(),
   },
 
   mutations: {
@@ -22,7 +30,8 @@ export default {
       return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('GET', 'config.json');
-        state.uploadPass && xhr.setRequestHeader('x-passwd', state.uploadPass);
+        if (state.uploadPass) xhr.setRequestHeader('x-passwd', state.uploadPass);
+        else if (state.inviteToken) xhr.setRequestHeader('x-invite-token', state.inviteToken);
         xhr.onload = () => {
           if(xhr.status === 200) {
             try {
@@ -35,7 +44,7 @@ export default {
             }
           }
           else if (xhr.status === 401 || xhr.status === 403) {
-            commit('SET', {uploadPassRequired: true, uploadPass: null});
+            commit('SET', {uploadPassRequired: true, uploadPass: null, inviteToken: null});
             const e = new Error('Password required');
             e.code = "PWDREQ";
             reject(e);

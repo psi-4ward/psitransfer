@@ -1,5 +1,6 @@
 import * as tus from "tus-js-client";
 import { v4 as uuid } from 'uuid';
+import { disambiguateFileNames } from "../../common/fileNames.js";
 
 export function humanFileSize(fileSizeInBytes) {
   let i = -1;
@@ -14,6 +15,9 @@ export function humanFileSize(fileSizeInBytes) {
 
 let onOnlineHandler = null;
 let onOnlineHandlerAttached = false;
+const activeUploads = new Set();
+const retryTimers = new Set();
+let uploadCancelled = false;
 
 function randomSid() {
   try {
@@ -44,12 +48,18 @@ export default {
     password: '',
     files: [],
     sid: getSid(),
+    deleteToken: '',
     uploadURI: (window.PSITRANSFER_UPLOAD_PATH || '/') + 'files',
   },
 
   getters: {
     shareUrl: state => {
       return document.head.getElementsByTagName('base')[0].href + state.sid;
+    },
+    deleteUrl: state => {
+      if (!state.deleteToken) return '';
+      return document.head.getElementsByTagName('base')[0].href
+        + 'delete/' + state.sid + '/' + state.deleteToken;
     },
     percentUploaded: (state, getters) => {
       return Math.min(
@@ -90,9 +100,13 @@ export default {
         payload.file[k] = payload.data[k];
       }
     },
+    SET_DELETE_TOKEN(state, token) {
+      state.deleteToken = token || '';
+    },
     NEW_SESSION(state) {
       state.password = '';
       state.files.splice(0, state.files.length);
+      state.deleteToken = '';
       state.sid = randomSid();
     },
   },
@@ -100,6 +114,10 @@ export default {
   actions: {
     addFiles({ commit, state, rootState }, files) {
       if (state.disabled) return;
+      const resolvedNames = disambiguateFileNames(
+        state.files.map(f => f.name),
+        files
+      );
       for (let i = 0; i < files.length; i++) {
         let error = false;
         const { maxFileSize } = rootState.config;
@@ -111,7 +129,7 @@ export default {
         // wrap, don't change the HTML5-File-API object
         commit('ADD_FILE', {
           _File: files[i],
-          name: files[i].name,
+          name: resolvedNames[i] || files[i].name,
           comment: '',
           progress: { percentage: 0, humanSize: 0, bytesUploaded: 0 },
           uploaded: false,
@@ -127,7 +145,37 @@ export default {
       commit('REMOVE_FILE', file);
     },
 
+    cancel({ commit, state }) {
+      uploadCancelled = true;
+      for (const upload of activeUploads) {
+        try { upload.abort(); } catch (e) {}
+      }
+      activeUploads.clear();
+      for (const tid of retryTimers) {
+        clearTimeout(tid);
+      }
+      retryTimers.clear();
+      if (onOnlineHandlerAttached && onOnlineHandler) {
+        window.removeEventListener('online', onOnlineHandler);
+        onOnlineHandlerAttached = false;
+      }
+      state.files.forEach(file => {
+        if (!file.uploaded) {
+          commit('UPDATE_FILE', {
+            file,
+            data: {
+              error: '',
+              progress: { percentage: 0, humanSize: 0, bytesUploaded: 0 },
+            }
+          });
+        }
+      });
+      commit('ERROR', '', { root: true });
+      commit('STATE', 'new', { root: true });
+    },
+
     upload({ commit, dispatch, state, rootState }) {
+      uploadCancelled = false;
       commit('STATE', 'uploading', { root: true });
       commit('ERROR', '', { root: true });
 
@@ -140,11 +188,16 @@ export default {
       }
       if (onOnlineHandlerAttached) window.removeEventListener('online', onOnlineHandler);
 
+      const authHeaders = {};
+      if (rootState.config.uploadPass) authHeaders['x-passwd'] = rootState.config.uploadPass;
+      else if (rootState.config.inviteToken) authHeaders['x-invite-token'] = rootState.config.inviteToken;
+
       // all files finished: lock the bucket on success, show the error otherwise
       const checkDone = () => {
+        if (uploadCancelled) return;
         if (!state.files.every(f => f.uploaded || f.error)) return;
         if (state.files.every(f => f.uploaded)) {
-          fetch(state.uploadURI + '/' + state.sid + '?lock=yes', { method: 'PATCH' });
+          fetch(state.uploadURI + '/' + state.sid + '?lock=yes', { method: 'PATCH', headers: authHeaders });
           commit('STATE', 'uploaded', { root: true });
         } else {
           commit('STATE', 'uploadError', { root: true });
@@ -161,7 +214,8 @@ export default {
 
         const _File = file._File;
         const startTusUpload = () => {
-          new tus.Upload(_File, {
+          if (uploadCancelled) return;
+          const tusUpload = new tus.Upload(_File, {
             uploadUrl: file._uploadUrl,
             metadata: {
               sid: state.sid,
@@ -171,24 +225,28 @@ export default {
               comment: file.comment,
               type: file._File.type
             },
-            headers: {
-              "x-passwd": rootState.config.uploadPass
-            },
+            headers: authHeaders,
             parallelUploads: 1,
             chunkSize: 5000000,
             endpoint: state.uploadURI,
             storeFingerprintForResuming: false,
             retryDelays: null,
             onAfterResponse: function(req, res) {
-              // Remember uploadUrl for resuming
+              // Remember uploadUrl for resuming and capture self-delete token
               if(req.getMethod() === 'POST'
                 && req.getURL() === this.endpoint
                 && res.getStatus() === 201
               ) {
                 file._uploadUrl = res.getHeader('location');
+                const delTok = res.getHeader('x-delete-token');
+                if (delTok && !state.deleteToken) {
+                  commit('SET_DELETE_TOKEN', delTok);
+                }
               }
             },
             onError(error) {
+              activeUploads.delete(tusUpload);
+              if (uploadCancelled) return;
               let jsonResMessage = null;
               try {
                 jsonResMessage = JSON.parse(error.originalResponse.getBody()).message;
@@ -229,10 +287,15 @@ export default {
                 file._retryDelay = Math.min(file._retryDelay * 1.7, 10000);
                 file._retries++;
                 if (console) console.log(error.message || error.toString(), '; will retry in', file._retryDelay, 'ms');
-                setTimeout(startTusUpload, file._retryDelay);
+                const tid = setTimeout(() => {
+                  retryTimers.delete(tid);
+                  if (!uploadCancelled) startTusUpload();
+                }, file._retryDelay);
+                retryTimers.add(tid);
               }
             },
             onProgress(bytesUploaded, bytesTotal) {
+              if (uploadCancelled) return;
               // uploaded=total gets also emitted on error
               if (bytesUploaded === bytesTotal) return;
 
@@ -246,6 +309,8 @@ export default {
               });
             },
             onSuccess() {
+              activeUploads.delete(tusUpload);
+              if (uploadCancelled) return;
               commit('UPDATE_FILE', {
                 file, data: {
                   uploaded: true,
@@ -254,7 +319,9 @@ export default {
               });
               checkDone();
             }
-          }).start();
+          });
+          activeUploads.add(tusUpload);
+          tusUpload.start();
         }
         startTusUpload();
       });
