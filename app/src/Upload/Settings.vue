@@ -15,15 +15,21 @@
               :selected="seconds === retention"
             ) {{ $root.lang.retentions[seconds] || label }}
         div
-          label(for='password') {{ $root.lang.password }}
+          label(for='bucketPassword') {{ $root.lang.password }}
           .input-group(:class="{'has-error': config.requireBucketPassword && !password}")
-            input#password.form-control(
+            input#bucketPassword.form-control(
               type='text'
+              name='bucket-password'
+              autocomplete='new-password'
+              data-bwignore='true'
+              data-lpignore='true'
+              data-1p-ignore='true'
+              spellcheck='false'
               :value='password'
               @input="$store.commit('upload/PASSWORD', $event.target.value)"
               :disabled='disabled'
               :placeholder="config.requireBucketPassword ? $root.lang.required : $root.lang.optional"
-              required="config.requireBucketPassword"
+              :required="!!config.requireBucketPassword"
             )
             span.input-group-addon(
               style='cursor: pointer'
