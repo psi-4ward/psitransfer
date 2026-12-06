@@ -44,7 +44,7 @@ export default new Vuex.Store({
     },
     STATE(state, val) {
       state.state = val;
-      if(val !== 'new') state.disabled = true;
+      state.disabled = val !== 'new';
     },
     LANG(state, val) {
       state.lang = val;

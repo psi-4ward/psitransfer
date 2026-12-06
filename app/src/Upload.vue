@@ -27,40 +27,70 @@
         |  {{ $root.lang.login }}
     div(v-else-if="$root.configFetched")
       .well(v-show="state === 'uploaded'")
-        .pull-right.btn-group.upload-success-btns
-          a.btn.btn-primary(
-            v-if="!disableQrCode",
-            @click.prevent="showQrCode",
-            @keydown.enter.prevent="showQrCode",
-            @keydown.space.prevent="showQrCode",
-            href="#",
-            :title="$root.lang.showQrCode",
-            tabindex="0",
-            role="button"
-          )
-            icon.fa-fw(name="qrcode")
-            | QR-Code
-          a.btn.btn-primary(
-            :href="mailLnk",
-            :title="$root.lang.sendViaMail",
-            tabindex="0"
-          )
-            icon.fa-fw(name="envelope")
-            |  {{ $root.lang.email }}
-          clipboard.btn.btn-primary(
-            :value='shareUrl',
-            :title="$root.lang.copyToClipboard",
-            tabindex="0"
-          )
-        h3.text-success
-          icon.fa-fw(name="check")
-          |  {{ $root.lang.uploadCompleted }}
-        div.share-link
-          span.title {{ $root.lang.downloadLink }}:
-          |
-          a(:href='shareUrl') {{ shareUrl }}
+        template(v-if="deleted")
+          h3.text-info
+            icon.fa-fw(name="trash-alt")
+            |  {{ $root.lang.uploadDeleted }}
+        template(v-else)
+          .pull-right.btn-group.upload-success-btns
+            a.btn.btn-primary(
+              v-if="!disableQrCode",
+              @click.prevent="showQrCode",
+              @keydown.enter.prevent="showQrCode",
+              @keydown.space.prevent="showQrCode",
+              href="#",
+              :title="$root.lang.showQrCode",
+              tabindex="0",
+              role="button"
+            )
+              icon.fa-fw(name="qrcode")
+              | QR-Code
+            a.btn.btn-primary(
+              :href="mailLnk",
+              :title="$root.lang.sendViaMail",
+              tabindex="0"
+            )
+              icon.fa-fw(name="envelope")
+              |  {{ $root.lang.email }}
+            clipboard.btn.btn-primary(
+              :value='shareUrl',
+              :title="$root.lang.copyToClipboard",
+              tabindex="0"
+            )
+          h3.text-success
+            icon.fa-fw(name="check")
+            |  {{ $root.lang.uploadCompleted }}
+          div.share-link
+            span.title {{ $root.lang.downloadLink }}:
+            |
+            a(:href='shareUrl') {{ shareUrl }}
+          div.delete-link(v-if="deleteUrl", style="margin-top: 8px")
+            span.title {{ $root.lang.deleteLink }}:
+            |
+            a(:href='deleteUrl') {{ deleteUrl }}
+            |
+            span.btn-group(style="margin-left: 6px")
+              clipboard.btn.btn-xs.btn-default(
+                :value='deleteUrl',
+                :title="$root.lang.copyToClipboard",
+                tabindex="0"
+              )
+              button.btn.btn-xs.btn-danger(
+                type="button",
+                @click="deleteUpload()",
+                :title="$root.lang.deleteNow"
+              )
+                icon.fa-fw(name="trash-alt")
+                |  {{ $root.lang.deleteNow }}
       .row.overall-process(v-show="state === 'uploading'")
         .col-xs-12
+          button.btn.btn-sm.btn-danger.pull-right(
+            type="button",
+            @click="cancelUpload()",
+            style="margin-left: 10px"
+          )
+            icon.fa-fw(name="times-circle")
+            |  {{ $root.lang.cancel }}
           icon.pull-left(name="spinner", scale="2", spin="", style="margin-right: 10px")
           .progress
             .progress-bar.progress-bar-success.progress-bar-striped.active(:style="{width: percentUploaded+'%'}")
@@ -95,6 +125,8 @@
   import 'vue-awesome/icons/envelope';
   import 'vue-awesome/icons/qrcode';
   import 'vue-awesome/icons/exclamation-triangle';
+  import 'vue-awesome/icons/trash-alt';
+  import 'vue-awesome/icons/times-circle';
   import { humanFileSize } from "./Upload/store/upload";
 
 
@@ -110,6 +142,7 @@
       return {
         uploadPassword: '',
         uploadPasswordWrong: null,
+        deleted: false,
       }
     },
 
@@ -118,7 +151,7 @@
       ...mapState('config', ['uploadPassRequired', 'uploadPass', 'requireBucketPassword', 'disableQrCode']),
       ...mapState('upload', ['sid', 'files', 'password']),
       ...mapGetters(['error', 'disabled']),
-      ...mapGetters('upload', ['percentUploaded', 'shareUrl', 'bucketSize', 'bytesUploaded']),
+      ...mapGetters('upload', ['percentUploaded', 'shareUrl', 'deleteUrl', 'bucketSize', 'bytesUploaded']),
       mailLnk: function() {
         return this.$store.state.config
           && this.$store.state.config.mailTemplate
@@ -145,7 +178,42 @@
       }
     },
 
+    mounted() {
+      window.addEventListener('beforeunload', this.onBeforeUnload);
+    },
+
+    beforeDestroy() {
+      window.removeEventListener('beforeunload', this.onBeforeUnload);
+    },
+
     methods: {
+      onBeforeUnload(e) {
+        if (this.state === 'uploading') {
+          e.preventDefault();
+          e.returnValue = '';
+          return '';
+        }
+      },
+      cancelUpload() {
+        this.$store.dispatch('upload/cancel');
+      },
+      async deleteUpload() {
+        if (!this.deleteUrl) return;
+        if (!confirm(this.$root.lang.confirmDeleteUpload || 'Permanently delete this upload?')) return;
+        try {
+          const res = await fetch(this.deleteUrl, {
+            method: 'DELETE',
+            headers: { Accept: 'application/json' },
+          });
+          if (res.ok) {
+            this.deleted = true;
+          } else {
+            this.$store.commit('ERROR', `Delete failed: ${res.status}`);
+          }
+        } catch (e) {
+          this.$store.commit('ERROR', `Delete failed: ${e.message}`);
+        }
+      },
       newSession() {
         if (!confirm(this.$root.lang.createNewUploadSession)) return;
         document.location.reload();

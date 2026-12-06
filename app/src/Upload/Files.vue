@@ -18,6 +18,8 @@
             icon(name="plus", scale="4")
             br
             |  {{ $root.lang.dropFilesHere }}
+          p.text-muted.size-limits-hint(v-if="sizeLimitHint")
+            small {{ sizeLimitHint }}
         table.table.table-striped
           tbody
             tr(v-for="file in files")
@@ -78,22 +80,31 @@
 
     computed: {
       ...mapState('upload', ['files']),
-      ...mapState(['state',]),
+      ...mapState(['state', 'config']),
       ...mapGetters('upload', ['bucketSize', 'bucketSizeError']),
       ...mapGetters(['disabled']),
+      sizeLimitHint() {
+        if (!this.config) return '';
+        const parts = [];
+        if (this.config.maxFileSize) {
+          parts.push(`${this.$root.lang.maxFileSizeHint || 'Max file size'}: ${humanFileSize(this.config.maxFileSize)}`);
+        }
+        if (this.config.maxBucketSize) {
+          parts.push(`${this.$root.lang.maxBucketSizeHint || 'Max upload size'}: ${humanFileSize(this.config.maxBucketSize)}`);
+        }
+        return parts.join(' · ');
+      }
     },
 
     mounted() {
       // init drop files support on <body>
-      this.dragDropCleanup = dragDrop('body', files => this.$store.dispatch('upload/addFiles', files));
+      this.dragDropCleanup = dragDrop('body', files => {
+        if (!this.disabled) this.$store.dispatch('upload/addFiles', files);
+      });
     },
 
-    watch: {
-      state: function(state) {
-        if(state === 'uploading') {
-          this.dragDropCleanup();
-        }
-      }
+    beforeDestroy() {
+      if (this.dragDropCleanup) this.dragDropCleanup();
     },
 
     methods: {

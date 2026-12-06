@@ -55,4 +55,11 @@ module.exports = {
     "4838400": "8 Weeks"
   },
   uploadPassword: "Password for uploading",
+  deleteLink: "Delete Link",
+  deleteNow: "Delete",
+  confirmDeleteUpload: "Permanently delete this upload?",
+  uploadDeleted: "Upload deleted.",
+  cancel: "Cancel",
+  maxFileSizeHint: "Max file size",
+  maxBucketSizeHint: "Max upload size",
 }
