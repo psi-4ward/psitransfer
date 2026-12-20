@@ -41,7 +41,7 @@
     "test:integration": "node --test tests/integration/*.test.js"
   },
   "engines": {
-    "node": ">= 24"
+    "node": "^24 || >=26.15.1"
   },
   "author": "Christoph Wiechert <wio@psitrax.de>",
   "contributors": [],

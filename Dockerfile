@@ -1,6 +1,6 @@
 # Frontend assets are platform independent: build them once on the native
 # build platform instead of under QEMU for every target architecture
-FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
+FROM --platform=$BUILDPLATFORM node:26.15.1-alpine AS frontend
 
 WORKDIR /build/app
 
@@ -11,7 +11,7 @@ COPY app ./
 RUN npm run build
 
 
-FROM node:26-alpine
+FROM node:26.15.1-alpine
 
 ENV PSITRANSFER_UPLOAD_DIR=/data \
     NODE_ENV=production
