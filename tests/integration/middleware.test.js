@@ -118,6 +118,27 @@ test('POST with malicious meta.sid is rejected', async (t) => {
   }
 });
 
+test('POST with "+" in meta.sid is rejected (alias of another bucket)', async (t) => {
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+
+  try {
+    for (const sid of ['victim++.', 'victim++', 'victim+', '+victim']) {
+      const res = await request(port, 'POST', '/files/', {
+        ...TUS,
+        'Upload-Length': '10',
+        'Upload-Metadata': tusMeta.encode({ name: 'x', sid, retention: '3600' }),
+      });
+      assert.strictEqual(res.status, 400, sid);
+      assert.match(res.body, /Invalid bucket id/);
+    }
+    assert.ok(!fs.existsSync(path.join(tmpDir, 'victim')));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('lock PATCH with traversal bucket id is rejected', async (t) => {
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
