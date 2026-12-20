@@ -144,7 +144,10 @@ export default {
       const checkDone = () => {
         if (!state.files.every(f => f.uploaded || f.error)) return;
         if (state.files.every(f => f.uploaded)) {
-          fetch(state.uploadURI + '/' + state.sid + '?lock=yes', { method: 'PATCH' });
+          const headers = rootState.config.uploadPass ? { 'x-passwd': rootState.config.uploadPass } : {};
+          fetch(state.uploadURI + '/' + state.sid + '?lock=yes', { method: 'PATCH', headers })
+            .then(res => { if (!res.ok) throw new Error(res.statusText); })
+            .catch(() => commit('ERROR', 'Could not lock the bucket.', { root: true }));
           commit('STATE', 'uploaded', { root: true });
         } else {
           commit('STATE', 'uploadError', { root: true });
